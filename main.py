@@ -6,7 +6,7 @@ from groq import Groq
 from pypdf import PdfReader
 import os
 
-from rag import search_documents, model, collection
+from rag import search_documents, model, add_documents
 
 
 # Load environment variables
@@ -108,7 +108,6 @@ Answer:
 @app.post("/upload")
 async def upload_document(file: UploadFile = File(...)):
 
-    # Check file type
     filename = file.filename.lower()
 
     if not (filename.endswith(".txt") or filename.endswith(".pdf")):
@@ -116,18 +115,12 @@ async def upload_document(file: UploadFile = File(...)):
             "error": "Only TXT and PDF files are supported"
         }
 
-    # Read uploaded file
     content = await file.read()
 
-    # Save uploaded file
     file_path = f"documents/{file.filename}"
 
     with open(file_path, "wb") as buffer:
         buffer.write(content)
-
-    # -------------------------
-    # Extract text
-    # -------------------------
 
     if filename.endswith(".txt"):
 
@@ -135,60 +128,29 @@ async def upload_document(file: UploadFile = File(...)):
 
     else:
 
-        # Save PDF temporarily
         reader = PdfReader(file_path)
 
         text = ""
 
         for page in reader.pages:
+
             page_text = page.extract_text()
 
             if page_text:
                 text += page_text + "\n"
 
-
-    # Check empty document
     if not text.strip():
+
         return {
             "error": "The uploaded document contains no readable text"
         }
 
-
-    # -------------------------
-    # Split into chunks
-    # -------------------------
-
-    chunk_size = 300
-
-    chunks = [
-        text[i:i + chunk_size]
-        for i in range(0, len(text), chunk_size)
-    ]
-
-
-    # -------------------------
-    # Create embeddings
-    # -------------------------
-
-    embeddings = model.encode(chunks).tolist()
-
-
-    # -------------------------
-    # Store in ChromaDB
-    # -------------------------
-
-    collection.upsert(
-        ids=[
-            f"{file.filename}_{i}"
-            for i in range(len(chunks))
-        ],
-        documents=chunks,
-        embeddings=embeddings
+    add_documents(
+        text,
+        file.filename
     )
-
 
     return {
         "message": "Document uploaded and indexed successfully",
-        "filename": file.filename,
-        "chunks": len(chunks)
+        "filename": file.filename
     }
