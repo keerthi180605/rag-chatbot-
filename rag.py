@@ -25,17 +25,33 @@ def load_document():
 
 
 def create_chunks(text):
-    chunk_size = 300
+    sentences = text.replace("\n", " ").split(". ")
 
-    return [
-        text[i:i + chunk_size]
-        for i in range(0, len(text), chunk_size)
-    ]
+    chunks = []
+    current_chunk = ""
 
+    for sentence in sentences:
+
+        sentence = sentence.strip()
+
+        if not sentence:
+            continue
+
+        if len(current_chunk) + len(sentence) <= 500:
+            current_chunk += sentence + " "
+
+        else:
+            chunks.append(current_chunk.strip())
+            current_chunk = sentence + "  "
+
+    if current_chunk:
+        chunks.append(current_chunk.strip())
+
+    return chunks
 
 def add_documents(text, filename="sample.txt"):
     chunks = create_chunks(text)
-
+    
     embeddings = model.encode(chunks).tolist()
 
     points = []

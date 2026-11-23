@@ -96,18 +96,21 @@
         <h2>Upload Document</h2>
 
         <input
-            type="file"
-            id="fileInput"
-            accept=".txt"
-        >
+    type="file"
+    id="fileInput"
+    accept=".txt,.pdf"
+>
+<p id="selectedFile"></p>
+        
 
         <br>
 
-       <button onclick="uploadDocument()">
+       <button type="button" onclick="uploadDocument()">
     Upload Document
 </button>
 
         <div id="uploadStatus" class="status"></div>
+        
 
     </div>
 
@@ -134,7 +137,15 @@
 
 
 <script>
+const fileInput = document.getElementById("fileInput");
+const selectedFile = document.getElementById("selectedFile");
 
+fileInput.addEventListener("change", function () {
+    if (fileInput.files.length > 0) {
+        selectedFile.innerText =
+            "Selected file: " + fileInput.files[0].name;
+    }
+});
     // Upload document
     async function uploadDocument() {
         
@@ -159,7 +170,7 @@
         try {
 
             status.innerText = "Uploading...";
-
+console.log("Selected file:", file.name);
             const response = await fetch(
                 "http://127.0.0.1:8000/upload",
                 {
@@ -183,10 +194,9 @@
 
 
             status.innerText =
-                data.message +
-                " (" +
-                data.chunks +
-                " chunks)";
+    data.message +
+    " - " +
+    data.filename;
 
 
         } catch (error) {
