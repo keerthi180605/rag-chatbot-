@@ -1,25 +1,29 @@
-import chromadb
+import os
+from uuid import uuid4
+
+from dotenv import load_dotenv
+from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
+
+load_dotenv(override=True)
 
 # Load embedding model
 model = SentenceTransformer("all-MiniLM-L6-v2")
 
-# Create ChromaDB
-client = chromadb.PersistentClient(path="./chroma_db")
-
-# Create collection
-collection = client.get_or_create_collection(
-    name="company_documents"
+# Connect to Qdrant Cloud
+client = QdrantClient(
+    url=os.getenv("QDRANT_URL"),
+    api_key=os.getenv("QDRANT_API_KEY")
 )
 
+COLLECTION_NAME = "company_documents"
 
-# Load document
+
 def load_document():
     with open("documents/sample.txt", "r", encoding="utf-8") as file:
         return file.read()
 
 
-# Split document into chunks
 def create_chunks(text):
     chunk_size = 300
 
@@ -29,37 +33,57 @@ def create_chunks(text):
     ]
 
 
-# Add documents to ChromaDB
-def add_documents():
-    text = load_document()
+def add_documents(text, filename="sample.txt"):
     chunks = create_chunks(text)
 
     embeddings = model.encode(chunks).tolist()
 
-    collection.upsert(
-        ids=[f"chunk_{i}" for i in range(len(chunks))],
-        documents=chunks,
-        embeddings=embeddings
+    points = []
+
+    for chunk, embedding in zip(chunks, embeddings):
+        points.append({
+            "id": str(uuid4()),
+            "vector": embedding,
+            "payload": {
+                "text": chunk,
+                "filename": filename
+            }
+        })
+
+    client.upsert(
+        collection_name=COLLECTION_NAME,
+        points=points
     )
 
     print("Documents added successfully!")
     print("Number of chunks:", len(chunks))
 
 
-# Search documents
 def search_documents(question):
-    question_embedding = model.encode([question]).tolist()
+    question_embedding = model.encode([question])[0].tolist()
 
-    results = collection.query(
-        query_embeddings=question_embedding,
-        n_results=2
+    results = client.query_points(
+        collection_name=COLLECTION_NAME,
+        query=question_embedding,
+        limit=2
     )
 
-    return results["documents"][0]
+    documents = []
+
+    for point in results.points:
+        documents.append(point.payload["text"])
+
+    return documents
 
 
 if __name__ == "__main__":
-    add_documents()
+
+    text = load_document()
+
+    add_documents(
+        text,
+        "sample.txt"
+    )
 
     question = "What technologies does the company use?"
 
