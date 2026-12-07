@@ -61,8 +61,10 @@ def chat(data: Question):
     # Retrieve relevant documents
     relevant_documents = search_documents(data.question)
 
-    # Combine retrieved documents
-    context = "\n\n".join(relevant_documents)
+    # Combine retrieved document text
+    context = "\n\n".join(
+        item["text"] for item in relevant_documents
+    )
 
     # Prompt for Groq
     prompt = f"""

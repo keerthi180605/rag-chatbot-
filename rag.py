@@ -1,31 +1,101 @@
 import os
+import re
 from uuid import uuid4
 
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+
+# ==========================================
+# ENVIRONMENT CONFIGURATION
+# ==========================================
 
 load_dotenv(override=True)
 
-# Load embedding model
-model = SentenceTransformer("all-MiniLM-L6-v2")
+QDRANT_URL = os.getenv("QDRANT_URL")
+QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
 
-# Connect to Qdrant Cloud
-client = QdrantClient(
-    url=os.getenv("QDRANT_URL"),
-    api_key=os.getenv("QDRANT_API_KEY")
-)
+if not QDRANT_URL or not QDRANT_API_KEY:
+    raise ValueError("Qdrant environment variables are missing.")
 
 COLLECTION_NAME = "company_documents"
+from qdrant_client.models import PayloadSchemaType
+# ==========================================
+# EMBEDDING MODEL
+# ==========================================
 
+model = SentenceTransformer("all-MiniLM-L6-v2")
+
+
+# ==========================================
+# QDRANT CONNECTION
+# ==========================================
+
+client = QdrantClient(
+    url=QDRANT_URL,
+    api_key=QDRANT_API_KEY,
+    timeout=30
+)
+from qdrant_client.models import VectorParams, Distance
+
+from qdrant_client.models import PayloadSchemaType
+
+client.create_payload_index(
+    collection_name=COLLECTION_NAME,
+    field_name="chunking_method",
+    field_schema=PayloadSchemaType.KEYWORD,
+    wait=True
+)
+
+
+# ==========================================
+# LOAD DOCUMENT
+# ==========================================
 
 def load_document():
-    with open("documents/sample.txt", "r", encoding="utf-8") as file:
+
+    with open(
+        "documents/sample.txt",
+        "r",
+        encoding="utf-8"
+    ) as file:
+
         return file.read()
 
 
+# ==========================================
+# 1. FIXED-SIZE CHUNKING
+# ==========================================
+
+def create_fixed_chunks(text):
+
+    chunk_size = 500
+    overlap = 50
+
+    chunks = []
+
+    for i in range(0, len(text), chunk_size - overlap):
+
+        chunk = text[i:i + chunk_size]
+
+        if chunk.strip():
+            chunks.append(chunk)
+
+    return chunks
+
+
+# ==========================================
+# 2. SENTENCE-BASED CHUNKING
+# ==========================================
+
 def create_chunks(text):
-    sentences = text.replace("\n", " ").split(". ")
+
+    sentences = re.split(
+        r'(?<=[.!?])\s+',
+        text.strip()
+    )
 
     chunks = []
     current_chunk = ""
@@ -37,79 +107,270 @@ def create_chunks(text):
         if not sentence:
             continue
 
-        if len(current_chunk) + len(sentence) <= 500:
-            current_chunk += sentence + " "
+        if not current_chunk:
+            current_chunk = sentence
+
+        elif len(current_chunk) + len(sentence) + 1 <= 500:
+            current_chunk += " " + sentence
 
         else:
-            chunks.append(current_chunk.strip())
-            current_chunk = sentence + "  "
+            chunks.append(current_chunk)
+            current_chunk = sentence
 
     if current_chunk:
-        chunks.append(current_chunk.strip())
+        chunks.append(current_chunk)
 
     return chunks
 
-def add_documents(text, filename="sample.txt"):
-    chunks = create_chunks(text)
-    
+
+# ==========================================
+# 3. RECURSIVE CHARACTER CHUNKING
+# ==========================================
+
+def create_recursive_chunks(text):
+
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=500,
+        chunk_overlap=50,
+        separators=[
+            "\n\n",
+            "\n",
+            ". ",
+            " ",
+            ""
+        ]
+    )
+
+    return splitter.split_text(text)
+
+
+# ==========================================
+# 4. SEMANTIC CHUNKING
+# ==========================================
+
+def create_semantic_chunks(text):
+
+    sentences = re.split(
+        r'(?<=[.!?])\s+',
+        text.strip()
+    )
+
+    sentences = [
+        sentence.strip()
+        for sentence in sentences
+        if sentence.strip()
+    ]
+
+    if not sentences:
+        return []
+
+    embeddings = model.encode(
+        sentences,
+        normalize_embeddings=True
+    )
+
+    chunks = []
+    current_chunk = sentences[0]
+
+    for i in range(1, len(sentences)):
+
+        similarity = float(
+            embeddings[i - 1] @ embeddings[i]
+        )
+
+        if (
+            similarity >= 0.65
+            and len(current_chunk) + len(sentences[i]) + 1 <= 500
+        ):
+
+            current_chunk += " " + sentences[i]
+
+        else:
+
+            chunks.append(current_chunk)
+            current_chunk = sentences[i]
+
+    if current_chunk:
+        chunks.append(current_chunk)
+
+    return chunks
+
+
+# ==========================================
+# CHUNKING COMPARISON
+# ==========================================
+
+CHUNKING_METHODS = {
+    "fixed": create_fixed_chunks,
+    "sentence": create_chunks,
+    "recursive": create_recursive_chunks,
+    "semantic": create_semantic_chunks
+}
+
+
+def compare_chunking_methods(text):
+
+    print("\n========== CHUNKING COMPARISON ==========")
+
+    for name, method in CHUNKING_METHODS.items():
+
+        chunks = method(text)
+
+        average_length = (
+            sum(len(chunk) for chunk in chunks) / len(chunks)
+            if chunks else 0
+        )
+
+        print(f"\nMethod: {name}")
+        print(f"Number of chunks: {len(chunks)}")
+        print(f"Average length: {average_length:.2f}")
+
+        if chunks:
+            print("First chunk:", chunks[0])
+
+    print("\n=========================================")
+
+
+# ==========================================
+# ADD DOCUMENTS TO QDRANT
+# ==========================================
+
+def add_documents(
+    text,
+    filename="sample.txt",
+    chunking_method="sentence"
+):
+
+    if chunking_method not in CHUNKING_METHODS:
+        raise ValueError("Invalid chunking method.")
+
+    chunks = CHUNKING_METHODS[chunking_method](text)
+
+    if not chunks:
+        print("No chunks available.")
+        return
+
     embeddings = model.encode(chunks).tolist()
 
     points = []
 
     for chunk, embedding in zip(chunks, embeddings):
+
         points.append({
             "id": str(uuid4()),
             "vector": embedding,
             "payload": {
                 "text": chunk,
-                "filename": filename
+                "filename": filename,
+                "chunking_method": chunking_method
             }
         })
 
-    client.upsert(
+    response = client.upsert(
         collection_name=COLLECTION_NAME,
-        points=points
+        points=points,
+        wait=True
     )
 
-    print("Documents added successfully!")
+    print(f"\n{chunking_method} chunks uploaded successfully!")
     print("Number of chunks:", len(chunks))
+    print("Qdrant status:", response.status)
 
 
-def search_documents(question):
-    question_embedding = model.encode([question])[0].tolist()
+# ==========================================
+# SEARCH DOCUMENTS
+# ==========================================
+
+def search_documents(question, chunking_method=None):
+
+    question_embedding = model.encode(
+        [question]
+    )[0].tolist()
+
+    query_filter = None
+
+    if chunking_method:
+
+        from qdrant_client.models import Filter, FieldCondition, MatchValue
+
+        query_filter = Filter(
+            must=[
+                FieldCondition(
+                    key="chunking_method",
+                    match=MatchValue(value=chunking_method)
+                )
+            ]
+        )
 
     results = client.query_points(
         collection_name=COLLECTION_NAME,
         query=question_embedding,
-        limit=2
+        query_filter=query_filter,
+        limit=3,
+        with_payload=True
     )
 
     documents = []
 
     for point in results.points:
-        documents.append(point.payload["text"])
+
+        documents.append({
+            "text": point.payload.get("text", ""),
+            "filename": point.payload.get("filename", ""),
+            "chunking_method": point.payload.get("chunking_method", "unknown"),
+            "score": point.score
+        })
 
     return documents
 
+
+# ==========================================
+# COMPARE RETRIEVAL RESULTS
+# ==========================================
+
+def compare_retrieval_methods(text, question):
+
+    print("\n========== RETRIEVAL COMPARISON ==========")
+
+    for method in CHUNKING_METHODS:
+
+        print(f"\nTesting method: {method}")
+
+        # Upload chunks for this method
+        add_documents(
+            text,
+            "sample.txt",
+            method
+        )
+
+        # Retrieve only chunks belonging to this method
+        results = search_documents(
+            question,
+            chunking_method=method
+        )
+
+        for result in results:
+
+            print("\nRetrieved text:")
+            print(result["text"])
+
+            print("Similarity score:", round(result["score"], 4))
+
+    print("\n==========================================")
+
+
+# ==========================================
+# MAIN PROGRAM
+# ==========================================
 
 if __name__ == "__main__":
 
     text = load_document()
 
-    add_documents(
-        text,
-        "sample.txt"
-    )
-
     question = "What technologies does the company use?"
 
-    results = search_documents(question)
+    # Compare chunking statistics
+    compare_chunking_methods(text)
 
-    print("\nQuestion:")
-    print(question)
-
-    print("\nRelevant information:")
-
-    for result in results:
-        print("\n----------------")
-        print(result)
+    # Compare retrieval using all four methods
+    compare_retrieval_methods(text, question)
