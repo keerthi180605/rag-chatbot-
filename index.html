@@ -3,50 +3,61 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>RAG Chatbot</title>
+    <title>RAG AI Chatbot</title>
 
     <style>
+        * {
+            box-sizing: border-box;
+        }
+
         body {
             font-family: Arial, sans-serif;
-            background: #f4f4f4;
+            background: #f3f5fa;
             margin: 0;
-            padding: 40px;
+            padding: 35px 15px;
+            color: #222;
         }
 
         .container {
             max-width: 850px;
             margin: auto;
             background: white;
-            padding: 35px;
-            border-radius: 15px;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+            padding: 30px;
+            border-radius: 16px;
+            box-shadow: 0 5px 25px rgba(0,0,0,0.08);
         }
 
         h1 {
             text-align: center;
-            margin-bottom: 35px;
+            margin-bottom: 10px;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #777;
+            margin-bottom: 30px;
         }
 
         .upload-section {
-            border: 2px dashed #888;
-            padding: 35px;
+            border: 2px dashed #aab4c5;
+            background: #f8faff;
+            padding: 25px;
             text-align: center;
             border-radius: 12px;
             margin-bottom: 30px;
         }
 
         .upload-section h2 {
-            margin-bottom: 20px;
+            margin-top: 0;
         }
 
         input[type="file"] {
-            margin-bottom: 15px;
+            margin: 15px 0;
+            max-width: 100%;
         }
 
         input[type="text"] {
             width: 100%;
-            box-sizing: border-box;
             padding: 15px;
             font-size: 16px;
             border: 1px solid #ccc;
@@ -55,31 +66,77 @@
         }
 
         button {
-            background: #1976d2;
+            background: #2563eb;
             color: white;
             border: none;
-            padding: 12px 22px;
-            font-size: 16px;
-            border-radius: 6px;
+            padding: 12px 24px;
+            font-size: 15px;
+            border-radius: 7px;
             cursor: pointer;
         }
 
         button:hover {
-            background: #125aa0;
+            background: #174bb5;
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
         }
 
         .status {
             margin-top: 15px;
-            font-weight: bold;
+            font-size: 14px;
+            overflow-wrap: anywhere;
         }
 
         .answer {
             margin-top: 20px;
-            background: #f5f5f5;
+            background: #f5f7fb;
             padding: 20px;
-            border-radius: 8px;
-            min-height: 40px;
+            border-radius: 10px;
+            min-height: 100px;
             white-space: pre-wrap;
+            line-height: 1.7;
+            overflow-wrap: anywhere;
+        }
+
+        .sources {
+            margin-top: 20px;
+        }
+
+        .source-card {
+            background: #f8faff;
+            border-left: 4px solid #2563eb;
+            padding: 14px;
+            margin-top: 12px;
+            border-radius: 7px;
+            font-size: 14px;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+        }
+
+        .source-meta {
+            color: #555;
+            margin-bottom: 8px;
+            font-size: 12px;
+        }
+
+        .footer {
+            text-align: center;
+            margin-top: 25px;
+            color: #888;
+            font-size: 12px;
+        }
+
+        @media(max-width: 600px) {
+            .container {
+                padding: 20px;
+            }
+
+            body {
+                padding: 15px 10px;
+            }
         }
     </style>
 </head>
@@ -88,36 +145,40 @@
 
 <div class="container">
 
-    <h1>🤖 RAG Chatbot</h1>
+    <h1>🤖 RAG AI Chatbot</h1>
 
-    <!-- Upload Document -->
+    <p class="subtitle">
+        Upload your documents and ask questions using AI.
+    </p>
+
+    <!-- Document Upload -->
+
     <div class="upload-section">
 
-        <h2>Upload Document</h2>
+        <h2>📁 Upload Document</h2>
+
+        <p>Upload PDF or TXT files</p>
 
         <input
-    type="file"
-    id="fileInput"
-    accept=".txt,.pdf"
->
-<p id="selectedFile"></p>
-        
+            type="file"
+            id="fileInput"
+            accept=".txt,.pdf"
+        >
 
-        <br>
+        <p id="selectedFile"></p>
 
-       <button type="button" onclick="uploadDocument()">
-    Upload Document
-</button>
+        <button id="uploadButton" onclick="uploadDocument()">
+            Upload Document
+        </button>
 
         <div id="uploadStatus" class="status"></div>
-        
 
     </div>
 
 
     <!-- Ask Question -->
 
-    <h2>Ask a Question</h2>
+    <h2>💬 Ask a Question</h2>
 
     <input
         type="text"
@@ -125,158 +186,246 @@
         placeholder="Ask something about your document..."
     >
 
-    <button onclick="askQuestion()">
-        Ask
+    <button id="askButton" onclick="askQuestion()">
+        Ask AI
     </button>
+
+    <h3>AI Response</h3>
 
     <div id="answer" class="answer">
         Your answer will appear here.
+    </div>
+
+    <div class="sources" id="sources"></div>
+
+    <div class="footer">
+        Powered by FastAPI, Qdrant, FastEmbed and Groq
     </div>
 
 </div>
 
 
 <script>
+
+// LIVE RENDER BACKEND URL
+
+const API_URL = "https://rag-chatbot-yb7j.onrender.com";
+
+
 const fileInput = document.getElementById("fileInput");
+
 const selectedFile = document.getElementById("selectedFile");
 
+const answer = document.getElementById("answer");
+
+const sources = document.getElementById("sources");
+
+
+// Display selected filename
+
 fileInput.addEventListener("change", function () {
+
     if (fileInput.files.length > 0) {
+
         selectedFile.innerText =
             "Selected file: " + fileInput.files[0].name;
+
     }
+
 });
-    // Upload document
-    async function uploadDocument() {
-        
-
-        const fileInput = document.getElementById("fileInput");
-        const status = document.getElementById("uploadStatus");
-
-        if (!fileInput.files.length) {
-
-            status.innerText = "Please select a document.";
-
-            return;
-        }
-
-        const file = fileInput.files[0];
-
-        const formData = new FormData();
-
-        formData.append("file", file);
 
 
-        try {
+// Upload Document
 
-            status.innerText = "Uploading...";
-console.log("Selected file:", file.name);
-            const response = await fetch(
-                "http://127.0.0.1:8000/upload",
-                {
-                    method: "POST",
-                    body: formData
-                }
-            );
+async function uploadDocument() {
 
+    const status = document.getElementById("uploadStatus");
 
-            const data = await response.json();
+    const button = document.getElementById("uploadButton");
 
+    if (!fileInput.files.length) {
 
-            if (!response.ok) {
+        status.innerText = "Please select a PDF or TXT file.";
 
-                status.innerText =
-                    "Upload failed: " +
-                    (data.detail || "Unknown error");
+        return;
 
-                return;
-            }
-
-
-            status.innerText =
-    data.message +
-    " - " +
-    data.filename;
-
-
-        } catch (error) {
-
-            status.innerText =
-                "Upload failed: " +
-                error.message;
-        }
     }
 
+    const file = fileInput.files[0];
 
+    const formData = new FormData();
 
-    // Ask question
-    async function askQuestion() {
+    formData.append("file", file);
 
-        const questionInput =
-            document.getElementById("questionInput");
+    button.disabled = true;
 
-        const answer =
-            document.getElementById("answer");
+    status.innerText = "Uploading document...";
 
+    try {
 
-        const question =
-            questionInput.value.trim();
+        const response = await fetch(
+            `${API_URL}/upload`,
+            {
+                method: "POST",
+                body: formData
+            }
+        );
 
+        const data = await response.json();
 
-        if (!question) {
+        if (!response.ok) {
 
-            answer.innerText =
-                "Please enter a question.";
-
-            return;
-        }
-
-
-        answer.innerText = "Thinking...";
-
-
-        try {
-
-            const response = await fetch(
-                "http://127.0.0.1:8000/chat",
-                {
-                    method: "POST",
-
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-
-                    body: JSON.stringify({
-                        question: question
-                    })
-                }
+            throw new Error(
+                data.detail || data.error || "Upload failed."
             );
 
-
-            const data = await response.json();
-
-
-            if (!response.ok) {
-
-                answer.innerText =
-                    "Error: " +
-                    (data.detail || "Something went wrong.");
-
-                return;
-            }
-
-
-            answer.innerText =
-                data.answer;
-
-
-        } catch (error) {
-
-            answer.innerText =
-                "Error connecting to chatbot: " +
-                error.message;
         }
+
+        status.innerText =
+            "✅ " + data.message + " - " + data.filename;
+
     }
+
+    catch (error) {
+
+        status.innerText =
+            "❌ Upload failed: " + error.message;
+
+    }
+
+    finally {
+
+        button.disabled = false;
+
+    }
+
+}
+
+
+// Ask Question
+
+async function askQuestion() {
+
+    const questionInput =
+        document.getElementById("questionInput");
+
+    const button =
+        document.getElementById("askButton");
+
+    const question = questionInput.value.trim();
+
+    if (!question) {
+
+        answer.innerText = "Please enter a question.";
+
+        return;
+
+    }
+
+    button.disabled = true;
+
+    answer.innerText = "🤖 AI is thinking...";
+
+    sources.innerHTML = "";
+
+    try {
+
+        const response = await fetch(
+            `${API_URL}/chat`,
+            {
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify({
+                    question: question
+                })
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+
+            throw new Error(
+                data.detail || "Something went wrong."
+            );
+
+        }
+
+        answer.innerText = data.answer;
+
+        // Display retrieved sources
+
+        if (data.sources && data.sources.length > 0) {
+
+            const heading = document.createElement("h3");
+
+            heading.innerText = "📚 Retrieved Sources";
+
+            sources.appendChild(heading);
+
+            data.sources.forEach((source, index) => {
+
+                const card = document.createElement("div");
+
+                card.className = "source-card";
+
+                const meta = document.createElement("div");
+
+                meta.className = "source-meta";
+
+                meta.textContent =
+                    `Source ${index + 1} | ${source.filename || "Document"} | ` +
+                    `Method: ${source.chunking_method || "N/A"} | ` +
+                    `Score: ${Number(source.score || 0).toFixed(4)}`;
+
+                const content = document.createElement("div");
+
+                content.textContent = source.text || "";
+
+                card.appendChild(meta);
+
+                card.appendChild(content);
+
+                sources.appendChild(card);
+
+            });
+
+        }
+
+    }
+
+    catch (error) {
+
+        answer.innerText =
+            "❌ Error: " + error.message;
+
+    }
+
+    finally {
+
+        button.disabled = false;
+
+    }
+
+}
+
+
+// Press Enter to ask a question
+
+document.getElementById("questionInput")
+    .addEventListener("keydown", function(event) {
+
+        if (event.key === "Enter") {
+
+            askQuestion();
+
+        }
+
+    });
 
 </script>
 
