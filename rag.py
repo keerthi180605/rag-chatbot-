@@ -4,7 +4,8 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient
-from sentence_transformers import SentenceTransformer
+from fastembed import TextEmbedding
+import numpy as np
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 
@@ -26,7 +27,32 @@ from qdrant_client.models import PayloadSchemaType
 # EMBEDDING MODEL
 # ==========================================
 
-model = SentenceTransformer("all-MiniLM-L6-v2")
+class EmbeddingModel:
+    def __init__(self):
+        self.model = TextEmbedding(
+            model_name="BAAI/bge-small-en-v1.5"
+        )
+
+    def encode(self, texts, normalize_embeddings=False):
+        single_input = isinstance(texts, str)
+
+        if single_input:
+            texts = [texts]
+
+        embeddings = np.array(
+            list(self.model.embed(texts))
+        )
+
+        if normalize_embeddings:
+            norms = np.linalg.norm(
+                embeddings, axis=1, keepdims=True
+            )
+            embeddings = embeddings / np.maximum(norms, 1e-12)
+
+        return embeddings[0] if single_input else embeddings
+
+
+model = EmbeddingModel()
 
 
 # ==========================================
